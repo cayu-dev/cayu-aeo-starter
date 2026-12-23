@@ -6,7 +6,8 @@ import pytest
 from cayu.connectors.github.testing import FakeGitHub
 
 from configuration.aeo import load_company
-from helpers import build
+from helpers import build, shown
+from operations.approvals import propose
 from operations.passes import run_pass
 from tools import approved_suggestion
 
@@ -37,6 +38,48 @@ def test_one_issue_however_often_it_is_opened_and_it_mentions_nobody(company, gi
     [issue] = github.repository(REPOSITORY).issues.values()
     assert first.structured == again.structured and first.structured["url"].endswith(f"/issues/{issue.number}")
     assert "10-year" in issue.body and "testco." in issue.body and "@testco" not in issue.body
+
+
+def test_a_suggestion_too_long_for_github_is_cut_before_it_is_approved(company, github):
+    app, _, _ = build()
+
+    async def exercise():
+        async with app:
+            report = await run_pass(app, load_company(), "one")
+            # More of the same mistake than one issue can hold.
+            long = {**report["suggestions"][0], "id": "long"}
+            long["statements"] = [{**item, "quote": "Testco gibt fünf Jahre. " * 50} for item in long["statements"]] * 100
+            arguments = approved_suggestion.arguments(long, report["asked_at"])
+            await approved_suggestion.TOOL().run(None, arguments)
+            asked = await propose(app, long, report["asked_at"])
+            view = await shown(app, {"proposal": asked})
+            return arguments["body"], asked, {field.label: field.characters for field in view.long_fields}
+
+    approved, asked, readable = asyncio.run(exercise())
+    [issue] = github.repository(REPOSITORY).issues.values()
+    assert approved.endswith(approved_suggestion.CUT) and issue.body.startswith(approved)
+    assert "too long for one comment" not in issue.body
+    # A long text is opened from the Inbox, whole.
+    assert asked["status"] == "pending_approval" and readable == {"body": len(approved)}
+
+
+def test_what_waits_from_the_version_that_cut_it_later_is_asked_again(company, github, monkeypatch):
+    monkeypatch.setattr("configuration.storage.LOCAL_DATABASE_PATH", company.parent / "cayu.db")
+    monkeypatch.delenv("CAYU_DATABASE_URL", raising=False)
+
+    async def one_pass(run):
+        app, _, _ = build(session_store=None, task_store=None)
+        async with app:
+            return (await run_pass(app, load_company(), run))["suggestions"][0]["proposal"]
+
+    spec = approved_suggestion.TOOL.spec
+    before = spec.model_copy(update={"execution_profile_identity": spec.execution_profile_identity.model_copy(update={"behavior_version": "1"})})
+    with monkeypatch.context() as old:
+        old.setattr(approved_suggestion.TOOL, "spec", before)
+        first = asyncio.run(one_pass("one"))
+    again, later = asyncio.run(one_pass("two")), asyncio.run(one_pass("three"))
+    assert first["status"] == again["status"] == "pending_approval"
+    assert again["session_id"] == first["session_id"] + "-2" and later == again  # Asked anew, once.
 
 
 def test_it_says_why_nothing_can_be_opened(github, monkeypatch):

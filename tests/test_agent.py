@@ -202,6 +202,7 @@ class BreaksOff(Assistant):
         raise self.error
 
 
+ONE_ASSISTANT = COMPANY.replace(COMPANY[COMPANY.index('[[assistants]]\nname = "Claude"') : COMPANY.index("[[sources]]")], "")
 DROPPED = ConnectionError("The connection dropped.")
 FAILED = ModelProviderError("api_error", provider="openai", status_code=500)  # Cayu tries this one again by itself.
 SEARCH = {"tool_type": "web_search", "hosted_tool": "web_search", "call_id": "1"}
@@ -215,11 +216,14 @@ SEARCH = {"tool_type": "web_search", "hosted_tool": "web_search", "call_id": "1"
         ([ModelStreamEvent.text_delta("Testco")], FAILED, 1),
         ([], FAILED, 4),  # Once for each answer.
         ([], DROPPED, 4),  # Nothing arrived: a provider that can't be reached doesn't use up the month.
+        ([], ConnectionError("Request timed out."), 4),
+        ([], RuntimeError("rate limit"), 4),  # Without a 429, nobody knows that it was refused.
+        ([], ModelProviderError("odd", provider="openai"), 4),
     ],
 )
 def test_an_answer_that_broke_off_stops_the_asking_when_there_is_a_budget(company, monkeypatch, parts, error, asked):
     monkeypatch.setenv("AEO_MONTHLY_BUDGET_USD", "100")
-    company.write_text(COMPANY.replace(COMPANY[COMPANY.index('[[assistants]]\nname = "Claude"') : COMPANY.index("[[sources]]")], ""))
+    company.write_text(ONE_ASSISTANT)
     assistant = BreaksOff(parts, error)
     app, _, _ = build(assistants={"openai": assistant})
 
@@ -233,7 +237,7 @@ def test_an_answer_that_broke_off_stops_the_asking_when_there_is_a_budget(compan
 
 
 @pytest.mark.parametrize("budget", ["", "100"])
-def test_a_failed_call_is_tried_again_only_without_a_budget(company, monkeypatch, budget):
+def test_a_call_that_failed_is_tried_again_only_without_a_budget(company, monkeypatch, budget):
     monkeypatch.setenv("CAYU_MODEL", "gpt-6.3-astra")
     monkeypatch.setenv("AEO_MONTHLY_BUDGET_USD", budget)
 
@@ -260,6 +264,89 @@ def test_a_failed_call_is_tried_again_only_without_a_budget(company, monkeypatch
     # Four answers, and one check of the only question whose answers name the company.
     assert (asked, len(model.requests) - asked) == ((4, 1) if budget else (5, 2))
     assert bool(report["statements"]) != bool(budget)
+
+
+REFUSED = ModelProviderError("rate_limit_error", provider="openai", status_code=429)
+
+
+@pytest.mark.parametrize("budget", ["", "100"])
+def test_a_call_refused_for_coming_too_soon_is_tried_again_with_a_budget_too(company, monkeypatch, budget):
+    monkeypatch.setenv("CAYU_MODEL", "gpt-6.3-astra")
+    monkeypatch.setenv("AEO_MONTHLY_BUDGET_USD", budget)
+    company.write_text(ONE_ASSISTANT)
+
+    class TooSoon(Assistant):
+        refused = 0
+
+        async def stream(self, request):
+            if not self.refused:
+                self.refused += 1
+                raise REFUSED
+            async for event in super().stream(request):
+                yield event
+
+    model = real_model("openai", TooSoon)
+    app, _, _ = build(provider=model, assistants={"openai": model})
+
+    async def exercise():
+        async with app:
+            return await run_pass(app, load_company(), "one")
+
+    report = asyncio.run(exercise())
+    assert model.refused == 1 and {cell["answered"] for cell in report["cells"]} == {2}
+    assert report["statements"] and not report["gaps"]  # What was refused cost nothing, so the budget still counts.
+
+
+def test_an_answer_cut_off_by_a_429_stops_the_asking_even_if_the_next_try_succeeds(company, monkeypatch):
+    monkeypatch.setenv("AEO_MONTHLY_BUDGET_USD", "100")
+    company.write_text(ONE_ASSISTANT)
+
+    class CutOffOnce(Assistant):
+        cut = 0
+
+        async def stream(self, request):
+            if not self.cut:
+                self.cut += 1
+                yield ModelStreamEvent.text_delta("Testco")
+                raise REFUSED
+            async for event in super().stream(request):
+                yield event
+
+    assistant = CutOffOnce(name="openai", response_factory=answering())
+    app, _, _ = build(assistants={"openai": assistant})
+
+    async def exercise():
+        async with app:
+            return await run_pass(app, load_company(), "one")
+
+    report = asyncio.run(exercise())
+    assert assistant.cut == len(assistant.requests) == 1  # The same question once more, and no other.
+    assert any("can't tell what an earlier call" in gap for gap in report["gaps"])
+
+
+def test_what_was_said_before_a_search_does_not_run_into_the_answer(company):
+    company.write_text(ONE_ASSISTANT)
+
+    def reply(request):
+        search = {"tool_type": "web_search", "hosted_tool": "web_search", "call_id": "1", "status": "completed"}
+        usage = {"input_tokens": 100, "output_tokens": 10}
+        return [
+            ModelStreamEvent.text_delta("I'll look for the bikes of Testco."),
+            ModelStreamEvent.hosted_tool_call({**search, "action": {"type": "search", "query": "bikes"}}),
+            ModelStreamEvent.text_delta("Based on the results, "),
+            ModelStreamEvent.text_delta("it is good."),
+            ModelStreamEvent.completed({"finish_reason": "stop", "usage": usage}),
+        ]
+
+    app, _, _ = build(reply=reply)
+
+    async def exercise():
+        async with app:
+            return await run_pass(app, load_company(), "one")
+
+    cell = asyncio.run(exercise())["cells"][0]
+    assert cell["answers"][0]["text"] == "I'll look for the bikes of Testco.\nBased on the results, it is good."
+    assert cell["mentioned"] == 2
 
 
 def test_a_restarted_pass_keeps_the_answers_it_paid_for(company, monkeypatch):

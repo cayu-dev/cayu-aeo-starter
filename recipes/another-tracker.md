@@ -26,7 +26,8 @@ API key limited to that project can be made.
      to approve what can't be done.
    - `connect` does nothing if you use a key: Cayu Cloud then gets the key as a secret.
    - `WHAT_HAPPENS` is what the page says. Name the tracker.
-   - `suggestion_text` writes Markdown. Convert it in `text` if the tracker wants another format. Keep `plain_text`,
+   - `suggestion_text` writes Markdown. Convert it in `text` if the tracker wants another format, and cut it
+     there if the tracker has a limit, so that the person approves what is sent. Keep `plain_text`,
      which stops an assistant's words from mentioning someone.
 
 ## Test it without an account

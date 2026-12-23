@@ -88,6 +88,15 @@ def summary(report: dict[str, Any]) -> str:
 
     made_up = " (an example written by hand)" if report["sample"] else ""
     lines = [f"What AI assistants say about {report['company']}{made_up}, {report['asked_at'][:10]}", ""]
+    # What to do comes first: the lists below it can be long, and a message may be cut.
+    lines.append("What to improve, though some things are not known (see below):" if report["gaps"] else "What to improve:")
+    open_ones = [item for item in report["suggestions"] if (item["proposal"] or {}).get("status") != "denied"]
+    for item in open_ones:
+        status = (item["proposal"] or {}).get("status")
+        lines.append(f"- {item['title']}" + (f" ({STANDS.get(status, 'not decided')})" if status else ""))
+    if not open_ones:
+        lines.append("Nothing in what is known. The rest is under “Not known”." if report["gaps"] else "Nothing new.")
+    lines += [report["approving"], ""]
     lines += [f"Not known: {gap}" for gap in report["gaps"]]
     for item in report["assistants"]:
         if item["answered"]:
@@ -96,14 +105,7 @@ def summary(report: dict[str, Any]) -> str:
     for item in report["statements"]:
         if item["verdict"] == "wrong":
             lines.append(f"Wrong: {item['assistant']} said “{item['quote']}”. You say “{item['source_quote']}”")
-    lines += ["", "What to improve:"]
-    open_ones = [item for item in report["suggestions"] if (item["proposal"] or {}).get("status") != "denied"]
-    for item in open_ones:
-        status = (item["proposal"] or {}).get("status")
-        lines.append(f"- {item['title']}" + (f" ({STANDS.get(status, 'not decided')})" if status else ""))
-    if not open_ones:
-        lines.append("Nothing in what is known. The rest is under “Not known”." if report["gaps"] else "Nothing new.")
-    return "\n".join([*lines, report["approving"], *report["notes"]])
+    return "\n".join([*lines, *report["notes"]])
 
 
 STANDS = {"pending_approval": "waits for approval", "unsettled": "approved", "completed": "approved"}

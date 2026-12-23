@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 from cayu import CayuApp, Tool, ToolEffect, ToolResult, ToolSpec
-from cayu.connectors.github import GitHubClient, Marker, connections_from_environment, file_issue_once, plain_text
+from cayu.connectors.github import MAX_BODY_BYTES, GitHubClient, Marker, connections_from_environment, file_issue_once, plain_text
 from cayu.runtime import ExecutionProfileBehaviorIdentity
 
 from configuration.aeo import github_repository
@@ -66,7 +66,7 @@ class OpenSuggestionIssue(Tool):
             "additionalProperties": False,
         },
         execution_profile_identity=ExecutionProfileBehaviorIdentity(
-            name="aeo.open_suggestion_issue", behavior_version="1", implementation_version="1"
+            name="aeo.open_suggestion_issue", behavior_version="2", implementation_version="1"
         ),
         # One line with a link; Cayu reserves at least this much for any tool.
         max_terminal_payload_bytes=65536,
@@ -78,7 +78,7 @@ class OpenSuggestionIssue(Tool):
             return ToolResult(content="GitHub isn't connected.", is_error=True)
         written = await file_issue_once(
             github, args["repository"], args["title"], args["body"],
-            Marker(f"aeo:{args['suggestion_id']}"), login=await github.login(),
+            _marker(args["suggestion_id"]), login=await github.login(),
         )  # fmt: skip
         # The page links to `url`.
         return ToolResult(content=f"Opened {written.url}", structured={"url": written.url})
@@ -87,12 +87,23 @@ class OpenSuggestionIssue(Tool):
 TOOL = OpenSuggestionIssue
 # What a person sees before they decide: everything that leaves.
 SHOWN = ("repository", "title", "body")
+CUT = "\n\n(Cut here, because GitHub takes no longer issue. The report has the rest.)"
 
 
 def text(suggestion: dict[str, Any], asked_at: str) -> str:
     """The exact text that is sent. Assistants' words are in it, and none of them may mention anyone."""
 
-    return plain_text(suggestion_text(suggestion, asked_at))
+    whole = plain_text(suggestion_text(suggestion, asked_at))
+    encoded = whole.encode()
+    # Cut here and not by the connector, so that the person approves what is sent.
+    room = MAX_BODY_BYTES - len(f"\n\n{_marker(suggestion['id']).text}".encode())
+    if len(encoded) <= room:
+        return whole
+    return encoded[: room - len(CUT.encode())].decode(errors="ignore").rstrip() + CUT
+
+
+def _marker(suggestion_id: str) -> Marker:
+    return Marker(f"aeo:{suggestion_id}")
 
 
 def arguments(suggestion: dict[str, Any], asked_at: str) -> dict[str, Any]:

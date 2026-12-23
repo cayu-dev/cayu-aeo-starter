@@ -39,10 +39,16 @@ class Budget:
     def retries(self) -> RetryPolicy | None:
         """How a run tries a failed call again. None: as Cayu does, up to five times.
 
-        Cayu can't tell a call that was refused from one that broke off, and may have cost something,
-        before it tries again. So with a budget it doesn't."""
+        Any failed call may have cost something, except one that was refused for coming too soon (429). So with
+        a budget only that one is tried again. If a 429 cuts off an answer that had begun, its question can
+        be tried again too. After that `has_uncounted_cost` stops the asking."""
 
-        return None if self.amount is None else RetryPolicy(max_attempts=1)
+        if self.amount is None:
+            return None
+        return RetryPolicy(
+            retry_on_status_codes=(429,), retry_on_rate_limit=False, retry_on_timeout=False,
+            retry_on_connection_error=False, max_unknown_attempts=1,
+        )  # fmt: skip
 
     def covers(self, provider: str, model: str) -> bool:
         """Whether what this model and its searches cost can be counted."""

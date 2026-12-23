@@ -2,8 +2,15 @@
 
 Use it for people who don't open the page or Slack.
 
-**Ask:** who gets it, from which address, and which mail service they have (any that offers SMTP works). Sending
-to a real address needs their yes.
+**Ask:** who gets it, from which address, and which mail service they have. Sending to a real address needs their yes.
+
+The service has to let a program sign in to SMTP with a username and a password. Look that up in its current
+documentation before you build this. Microsoft 365 is turning that sign-in off by default: an administrator can still turn
+it on for an existing organization, and Microsoft plans to remove it altogether.
+
+The code below works on port 587 (STARTTLS) and on no other. For a service that has only port 465, use
+`smtplib.SMTP_SSL` with port 465 and the same `context`, and leave out `starttls`. The second test below then has to look at
+that instead.
 
 Tell them when the first one comes: at the next `SCHEDULE`. A pass by **Ask now** or `run.py` sends nothing, so that is
 how to look at a real report first.
@@ -76,12 +83,12 @@ how to look at a real report first.
    and inside the same `else`:
 
    ```python
-           missed = (await latest_report(app) or {}).get("unposted", [])
+           missed = (await latest_report(app) or {}).get("not_emailed", [])
            if occurrence:  # A pass that someone asked for by hand is only on the page.
                problem = await email_report(app.task_step_store, task.id, report, missed)
                missed = [*missed, report["asked_at"][:10]] if problem else []
                report["notes"] += [problem] if problem else []
-           report["unposted"] = missed
+           report["not_emailed"] = missed
    ```
 
    One that fails shows on the page, and the next one says which report is missing. The text needs no model.
@@ -122,6 +129,7 @@ def test_a_report_is_emailed_at_most_once(company, monkeypatch, tmp_path):
 
     again, broken, retried = asyncio.run(exercise())
     assert again is None and len(sent) == 2 and "Testco" in sent[0]["Subject"]
+    assert len(broken.result["not_emailed"]) == 1  # A name of its own: a Slack post that succeeds doesn't clear it.
     assert any("may not have been sent" in note for note in broken.result["notes"]) and "may not have arrived" in retried
 
 

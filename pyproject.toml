@@ -1,6 +1,6 @@
 [project]
 name = "cayu-aeo-starter"
-version = "0.1.0"
+version = "0.1.1"
 description = "Asks AI assistants the questions your customers ask, shows how they talk about your company, and suggests what to improve."
 license = "Apache-2.0"
 license-files = ["LICENSE"]

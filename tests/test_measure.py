@@ -39,10 +39,34 @@ def _answer(text="", cited=(), problem=None, question="Which bike?", assistant="
         ("Buy Testco.", [US]),
         ("Visit reviews.example/testco for details", []),
         ("Good for children and/or cargo: Testco", [US]),
+        ("_Testco_, __Testco__ and **_Northwind_**", [US, "Northwind"]),
+        ("Testco™ or Northwind℠", [US, "Northwind"]),
+        ("Test\u00adco, then North\u200bwind", [US, "Northwind"]),
+        ("test_testco_file and testco_bikes", []),
+        ("_Buy Testco or Northwind_, or _see https://a.example/_testco_", [US, "Northwind"]),
+        ("_Testco at https://a.example/b_ is fine", [US]),
+        ("a __b _Testco_ c__", [US]),
+        ("これは_Testco_です", [US]),
+        ("_Testco alone, and\n\nNorthwind_ alone", []),
     ],
 )
 def test_names_are_found_in_the_order_they_appear(text, owners):
     assert named(text, NAMES) == owners
+
+
+@pytest.mark.parametrize("hyphen", ["-", "\u2010", "\u2011", "\u2012", "\u2013"])
+def test_a_name_with_a_hyphen_is_found_whichever_hyphen_is_used(hyphen):
+    assert named(f"Try Test{hyphen}Co.", {"Test-Co": US}) == [US]
+    assert named("Try Test-Co.", {f"Test{hyphen}Co": US}) == [US]
+
+
+def test_an_underscore_or_the_letters_tm_in_a_name_belong_to_it():
+    names = {"my_brand": US, "_start": "Start", "TM Works": "TM Works", "Acme™": "Acme"}
+    assert named("Use my_brand, _my_brand_ or TM Works.", names) == [US, "TM Works"]
+    assert named("my_brand_two, mybrand, my brand and Works", names) == []
+    assert named("_start, then Acme or Acme™", names) == ["Start", "Acme"]
+    assert named("Buy _start and _Acme_.", names) == ["Start", "Acme"]
+    assert named("Start by comparing, or start_ and _start_", names) == []
 
 
 def test_one_page_has_one_address_and_belongs_to_its_site():
@@ -138,6 +162,25 @@ def test_part_of_a_number_or_a_word_is_no_quote(quote, source_quote):
     assert not [item for item in settled if item["verdict"] == "wrong"]
 
 
+@pytest.mark.parametrize("said", ["a 5\u2011year warranty", "a _5-year_ warranty", "a 5\u2013year warranty", "a 5-year\u200b warranty", "_a 5-year warranty and more_"])
+def test_a_quote_is_found_whatever_hyphen_or_mark_the_answer_has(said):
+    [item] = settle(parse_company(_data()), "Which bike?", [_answer(f"Testco has {said}.")], [_judge(quote="a 5-year warranty")])
+    assert item["verdict"] == "wrong"
+
+
+@pytest.mark.parametrize("quote", ["_Testco has a 5-year warranty", "Testco has a 5-year warranty", "5-year warranty on frames_"])
+def test_a_quote_that_holds_half_of_a_pair_of_marks_is_still_a_quote(quote):
+    answer = _answer("_Testco has a 5-year warranty on frames_")
+    assert settle(parse_company(_data()), "Which bike?", [answer], [_judge(quote=quote)])
+
+
+@pytest.mark.parametrize("said, quote", [("SAVE_10", "SAVE10"), ("SAVE10", "SAVE_10"), ("_SAVE_10_", "SAVE10"), ("SAVE_10", "SAVE")])
+def test_an_underscore_inside_a_word_counts_in_a_quote(said, quote):
+    company = parse_company(_data())
+    assert settle(company, "Which bike?", [_answer(f"Testco takes {said} now.")], [_judge(quote=f"Testco takes {quote}")]) == []
+    assert settle(company, "Which bike?", [_answer(f"Testco takes {said} now.")], [_judge(quote=f"Testco takes {said}")])
+
+
 def test_what_no_answer_says_is_dropped_and_only_answers_about_us_are_read():
     company = parse_company(_data())
     assert settle(company, "Which bike?", [_answer("Testco is fine.")], [_judge(), _judge(answer=7)]) == []
@@ -174,3 +217,5 @@ def test_the_summary_says_what_is_wrong_what_waits_and_what_is_not_known():
     assert "names you in 0 of 2 answers" in text and "Testco has a 5-year warranty”. You say “Frames have a 10-year" in text
     assert f"{waiting['title']} (waits for approval)" in text and declined["title"] not in text
     assert "Not known: OpenAI didn't answer 1 of 3 times: down." in text
+    # What to do is above the lists that can be long, because a message may be cut.
+    assert text.index(waiting["title"]) < text.index("Not known:") < text.index("Wrong:")

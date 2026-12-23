@@ -89,9 +89,14 @@ def settle(company: Company, question: str, answers: list[dict[str, Any]], judge
 def _quoted(quote: str, text: str) -> bool:
     """Whether the text holds the quote in whole words and numbers: "5-year" isn't in "15-year" or "1.5-year"."""
 
-    words = plain(quote)
+    # A quote can begin or end inside a pair of underscores and hold only one. So it may also stand there with all of
+    # them. None is ever ignored on one side alone: SAVE10 isn't SAVE_10.
+    return any(_stands_in(plain(quote, emphasis=kept), plain(text, emphasis=kept)) for kept in (False, True))
+
+
+def _stands_in(words: str, text: str) -> bool:
     if not words:
         return False
     before = rf"(?<!{LETTER})(?<!\d[.,])" if re.match(LETTER, words) else ""
     after = rf"(?!{LETTER})(?![.,]\d)" if re.search(rf"{LETTER}$", words) else ""
-    return re.search(before + re.escape(words) + after, plain(text)) is not None
+    return re.search(before + re.escape(words) + after, text) is not None

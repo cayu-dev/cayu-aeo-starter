@@ -33,6 +33,7 @@ from the answer.
 
    from __future__ import annotations
 
+   import hashlib
    from typing import Any
 
    import httpx
@@ -41,6 +42,7 @@ from the answer.
 
    from configuration.settings import configured_example_api_key
    from domain.company import Assistant, Question
+   from domain.measure import site
    from policies.budgets import Budget
 
    ADDRESS = "https://api.assistant.example/answers"
@@ -70,17 +72,29 @@ from the answer.
                sent.raise_for_status()
                return _read(sent.json())
 
+       # A hash, because a step's name can't be as long as a question.
+       what = hashlib.sha256(f"{question.ask}\n{assistant.provider}\n{assistant.model}\n{number}".encode()).hexdigest()[:24]
        try:
            # Saved, so a pass that restarts doesn't pay for this answer again.
-           return {**answer, **await task_steps(app.task_step_store, f"ask-{run}").run(f"{assistant.name} {number} {question.ask}", send)}
+           return {**answer, **await task_steps(app.task_step_store, f"ask-{run}").run(what, send)}
        except (httpx.HTTPError, KeyError, ValueError) as error:
            return {**answer, "problem": f"its API failed ({type(error).__name__})."}
 
 
-   def _read(body: dict[str, Any]) -> dict[str, Any]:
+   def _read(body: Any) -> dict[str, Any]:
+       """What the rest of the agent counts on. Anything else is an error here, before it is saved."""
+
+       form = {"finished": bool, "text": str, "pages": list}
+       if not isinstance(body, dict) or not all(isinstance(body[name], kind) for name, kind in form.items()):
+           raise ValueError("The answer has another form.")
+       if not all(isinstance(url, str) and site(url) for url in body["pages"]):  # `site` refuses a broken address itself.
+           raise ValueError("A cited page has no web address.")
        problem = None if body["finished"] and body["text"].strip() else "The answer isn't whole."
        return {"text": body["text"], "citations": body["pages"], "searched": bool(body["pages"]), "problem": problem}
    ```
+
+   Keep the checks in `_read` when you change it: an answer that nothing can count would fail the whole pass, and a saved
+   one would fail it again each time.
 
 4. In `operations/passes.py`, import `ask_example`, and in `_ask_all` call
    `(ask_example if assistant.provider == "example" else ask)(...)` with the same arguments.
@@ -124,7 +138,39 @@ def test_the_example_assistant_is_asked_once_and_never_beside_a_budget(monkeypat
     assert "monthly budget" in refused["problem"] and not refused["text"]
 ```
 
-It needs `import httpx`, `from decimal import Decimal`, `from cayu.budgets import default_price_book`,
+```python
+@pytest.mark.parametrize(
+    "body",
+    [
+        [],
+        {"finished": True, "text": None, "pages": []},
+        {"finished": "false", "text": "Testco is", "pages": []},
+        {"finished": True, "text": "Testco.", "pages": None},
+        {"finished": True, "text": "Testco.", "pages": [{"url": "https://testco.example/a"}]},
+        {"finished": True, "text": "Testco.", "pages": ["https://[broken"]},
+        {"finished": True, "text": "Testco.", "pages": ["no address"]},
+    ],
+)
+def test_an_answer_of_another_form_is_a_gap_and_is_not_saved(monkeypatch, tmp_path, body):
+    monkeypatch.setenv("EXAMPLE_API_KEY", "not-a-key")
+    monkeypatch.setattr("configuration.storage.LOCAL_DATABASE_PATH", tmp_path / "cayu.db")
+    monkeypatch.delenv("CAYU_DATABASE_URL", raising=False)
+    app, _, _ = build(session_store=None, task_store=None)
+    question = Question("Which bike? " * 100, "bikes")  # Longer than a step's name can be.
+    replies = [body, {"finished": True, "text": "Testco.", "pages": []}]
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json=replies.pop(0)))
+
+    async def exercise():
+        async with app:
+            assistant, budget = Assistant_("Example", "example", "example-1"), Budget(None, default_price_book())
+            return [await ask_example(app, "one", question, assistant, 1, budget, transport) for _ in range(2)]
+
+    broken, again = asyncio.run(exercise())
+    assert "its API failed (ValueError)" in broken["problem"] and not broken["text"]
+    assert again["text"] == "Testco." and again["problem"] is None
+```
+
+They need `import httpx`, `from decimal import Decimal`, `from cayu.budgets import default_price_book`,
 `from domain.company import Assistant as Assistant_, Question` (the tests have an `Assistant` of their own),
 `from integrations.example_assistant import ask_example` and `from policies.budgets import Budget`.
 

@@ -69,7 +69,10 @@ async def ask(app: CayuApp, run: str, question: Question, assistant: Assistant, 
     # A long search can take several steps, each with its own part of the answer.
     said = [m for m in await app.session_store.load_transcript(session_id) if m.role is MessageRole.ASSISTANT]
     parts = [part for message in said for part in message.content]
-    answer["text"] = "".join(part.text for part in parts if isinstance(part, TextPart)).strip()
+    # What was said before a search and after it are two sentences. Other parts can break off in the middle of one.
+    answer["text"] = "".join(
+        part.text if isinstance(part, TextPart) else "\n" for part in parts if isinstance(part, (TextPart, HostedToolCallPart))
+    ).strip()
     answer["citations"] = list(dict.fromkeys(part.url for part in parts if isinstance(part, CitationPart)))
     searches = [part.status for part in parts if isinstance(part, HostedToolCallPart)]
     answer["searched"] = "completed" in searches

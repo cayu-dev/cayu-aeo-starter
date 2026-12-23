@@ -51,8 +51,10 @@ Open <http://127.0.0.1:8000>. You are signed in as `you`, on this machine only.
    real before anything is called wrong. What your words don't settle is "not checked".
 4. **It makes one suggestion for each cause.** Fifty answers with the same mistake are one thing to fix.
 5. **A person approves.** They see the exact issue before it is opened. A declined suggestion doesn't come back.
-6. **It says what it doesn't know.** An answer that failed or was cut off is "not known", never "not named". And an
-   assistant's own app can answer differently: it adds instructions, the person's history and their location.
+6. **It says what it doesn't know.** An answer that failed or was cut off is "not known", never "not named". One
+   case it misses: when an OpenAI model declines to answer, that counts as an answer, usually one that doesn't
+   name you. And an assistant's own app can answer differently: it adds instructions, the person's history and
+   their location.
 
 ## What you'll probably change, and what to keep
 
@@ -98,7 +100,8 @@ there is no limit. With a budget:
 - calls that are running when it is reached can go over it, at most one for each assistant;
 - a model Cayu has no price for isn't asked, and once a call's cost can't be told, nothing more is asked that month.
   The page says so. A call that was running when the agent was killed isn't noticed;
-- a failed call isn't tried again, as it may have cost something. Without a budget it is, up to five times.
+- a failed call isn't tried again, as it may have cost something. Only one that was refused for coming too soon (429) is,
+  up to five times, even if part of its answer had arrived. Without a budget, other failures that may pass are too.
 
 ## What it can and can't do
 

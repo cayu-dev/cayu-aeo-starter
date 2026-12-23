@@ -15,13 +15,36 @@ _URL = re.compile(r"(?:https?://|(?:[\w-]+\.)+[a-z]{2,}/)[^\s)\]>\"]*", re.IGNOR
 # A letter or digit beside a name makes it another word ("Northwindy" isn't Northwind). Chinese,
 # Japanese, Korean and Thai write words without spaces, so their letters don't.
 LETTER = r"[^\W\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]"
+# A run of underscores, or the end of a paragraph, which Markdown's emphasis can't cross.
+_UNDERSCORES = re.compile(r"_+|\n\s*\n")
 
 
-def plain(text: str) -> str:
-    """Text as it is compared: one kind of letter case, space and quote mark, no Markdown marks."""
+def plain(text: str, *, emphasis: bool = False) -> str:
+    """Text as it is compared: one kind of letter case, space, hyphen and quote mark, no Markdown marks.
+    With `emphasis`, the underscores that make up such marks stay."""
 
-    text = unicodedata.normalize("NFKC", text).translate(str.maketrans("‘’“”", "''\"\"", "*`"))
-    return " ".join(text.split()).casefold()
+    # Trademark signs and characters nobody sees are no part of a word. They go first: NFKC would make the letters "TM" of ™.
+    text = text.translate(str.maketrans("", "", "™℠\u00ad\u200b\u2060\ufeff"))
+    marks = str.maketrans("‘’“”\u2010\u2011\u2012\u2013", "''\"\"----", "*`")
+    text = unicodedata.normalize("NFKC", text).translate(marks)
+    return " ".join((text if emphasis else _without_emphasis(text)).split()).casefold()
+
+
+def _without_emphasis(text: str) -> str:
+    """Without the underscores that stand in pairs around words: `_Testco_`, `__two words__`. Any other one belongs
+    to its word, as in `my_brand` or `_start`."""
+
+    opened: dict[str, re.Match[str]] = {}
+    marks: set[int] = set()
+    for run in _UNDERSCORES.finditer(text):
+        before, after = text[max(run.start() - 1, 0) : run.start()], text[run.end() : run.end() + 1]
+        if "_" not in run.group():
+            opened.clear()
+        elif before.strip() and not re.match(LETTER, after) and (first := opened.pop(run.group(), None)):
+            marks |= {*range(*first.span()), *range(*run.span())}
+        elif after.strip() and not re.match(LETTER, before):
+            opened[run.group()] = run
+    return "".join(letter for place, letter in enumerate(text) if place not in marks) if marks else text
 
 
 def named(text: str, names: dict[str, str]) -> list[str]:
@@ -31,7 +54,7 @@ def named(text: str, names: dict[str, str]) -> list[str]:
     owners = {plain(name): owner for name, owner in names.items()}
     longest = sorted(owners, key=len, reverse=True)
     pattern = rf"(?<!{LETTER})(?:{'|'.join(map(re.escape, longest))})(?!{LETTER})(?!\.{LETTER})"
-    found = re.finditer(pattern, plain(_URL.sub(" ", text)))
+    found = re.finditer(pattern, _URL.sub(" ", plain(text)))
     return list(dict.fromkeys(owners[match.group()] for match in found))
 
 

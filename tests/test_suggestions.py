@@ -95,4 +95,4 @@ def test_what_is_not_known_never_reads_as_nothing_found():
     report = {**_one_question("Testco is fine."), "sample": False, "approving": ""}
     assert "Nothing new." in summary(report)
     unknown = summary({**report, "gaps": ["OpenAI didn't answer."]})
-    assert "Nothing new." not in unknown and unknown.index("Not known") < unknown.index("What to improve")
+    assert "Nothing new." not in unknown and "some things are not known" in unknown and "Not known: OpenAI" in unknown
