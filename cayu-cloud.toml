@@ -1,0 +1,26 @@
+schema_version = 2
+application = "cayu-aeo-starter"
+name = "AEO"
+version = "0.1.0"
+entrypoint = "cayu serve --deployment-kind cloud --host 0.0.0.0 --port 8000"
+capabilities = ["model.generate"]
+cpu_millis = 1000
+memory_mb = 2048
+timeout_seconds = 900
+environment = "python"
+compatibility = "cayu>=0.1,<1"
+policy_version = "cayu-egress-v1"
+
+# The agent's own model comes through Cayu Cloud. The assistants need their own keys (README).
+[env]
+CAYU_PROVIDER = "cayu-gateway"
+
+[web]
+command = "cayu serve --deployment-kind cloud --host 0.0.0.0 --port 8000"
+port = 8000
+
+[worker]
+command = "cayu worker aeo"
+
+[sign_in]
+mode = "cloud"

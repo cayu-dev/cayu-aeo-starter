@@ -1,0 +1,54 @@
+[project]
+name = "cayu-aeo-starter"
+version = "0.1.0"
+description = "Asks AI assistants the questions your customers ask, shows how they talk about your company, and suggests what to improve."
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = ["cayu[otel,postgres,server]==0.32.0"]
+
+# The test tools are in [dependency-groups].dev, which `uv sync` and `uv run`
+# install by default. This empty extra keeps `uv sync --extra dev` working for
+# tools that still run it.
+[project.optional-dependencies]
+dev = []
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.cayu]
+factory = "app:build_app"
+eval_target = "evals.agent:build_eval"
+
+# `cayu serve` requires CAYU_OPERATOR_USERNAME and CAYU_OPERATOR_PASSWORD
+# (HTTP Basic auth) and refuses to start without them. `cayu serve --dev` stays
+# open for trusted local development on a loopback host.
+[tool.cayu.serve]
+auth = "cayu.server.environment_auth:OPERATOR_BASIC_AUTH"
+routers = ["integrations.http:build_router"]
+ui = "web/static"
+
+[tool.cayu.workers]
+aeo = "operations.workers:run_worker"
+
+# One process: passes are made one at a time.
+[tool.cayu.worker_processes]
+aeo = 1
+
+[tool.cayu.session_store]
+backend = "sqlite"
+path = "data/cayu.db"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+
+[tool.uv]
+cache-dir = ".cayu/uv-cache"
+
+[tool.cayu.scaffold]
+convention = 1
+preset = "agent"
+provider = "neutral"
+execution = "none"
+capabilities = ["approvals", "evals", "observability", "tasks", "web-app"]
+extensions = []

@@ -1,0 +1,86 @@
+# What this agent asks, about whom, and what is true. Code counts with it, so it holds names and facts.
+# How to judge a statement, and what matters most to you, is in guidance.md.
+#
+# It is filled in for Brindlewick Bikes. The company, its competitors and their sites are made up.
+# After you change it, restart the web page and the worker.
+
+# How many times each question is asked of each assistant in one pass. Answers vary, so asking once
+# tells you little: with 1, nothing is suggested from what is missing.
+# A pass asks: questions x assistants x repeats.
+repeats = 3
+
+[company]
+name = "Brindlewick Bikes"
+# Other names that mean your company in an answer, with the forms other languages give it ("Brindlewicks" in
+# German). Leave out words that also mean something else.
+also_called = ["Brindlewick"]
+# Your own sites. Everything below them counts as yours too, such as docs.brindlewick.example.
+sites = ["brindlewick.example"]
+
+# An answer that names a product names the company.
+[[products]]
+name = "Brindlewick Hauler"
+also_called = ["Hauler"]
+
+[[products]]
+name = "Brindlewick Folder"
+
+# Give their sites too. A site that isn't here looks like a place where you could be listed.
+[[competitors]]
+name = "Northwind Cycles"
+also_called = ["Northwind"]
+sites = ["northwind.example"]
+
+[[competitors]]
+name = "Globex Bikes"
+also_called = ["Globex"]
+sites = ["globex.example"]
+
+# What your customers ask, in their words. AGENTS.md says how to find these. Most shouldn't name you: they
+# show whether you come up by yourself. One that names you only shows whether what is said is right.
+# Questions about the same thing share a topic, and what is found about a topic is put together.
+[[questions]]
+ask = "What is the best cargo bike for a family with two children?"
+topic = "cargo bikes"
+
+[[questions]]
+ask = "Which cargo bikes can carry 200 kg?"
+topic = "cargo bikes"
+
+[[questions]]
+ask = "What is a good folding bike for commuting by train?"
+topic = "folding bikes"
+
+[[questions]]
+ask = "How long is the warranty on a Brindlewick Hauler?"
+topic = "warranty and service"
+
+# Whom to ask: provider "openai" or "anthropic", and any of its models that can search the web.
+# With a monthly budget, use a model Cayu knows the price of (README, "What it costs").
+[[assistants]]
+name = "OpenAI"
+provider = "openai"
+model = "gpt-6.3-astra"
+
+[[assistants]]
+name = "Claude"
+provider = "anthropic"
+model = "claude-opus-5-5"
+
+# What is true about your company, copied from the page that says so. A statement in an answer is called
+# wrong only when one of these contradicts it. What none of them covers is "not checked".
+# If no page says it yet, leave out url: the report then says that it has to be published first.
+[[sources]]
+name = "Warranty page"
+url = "https://brindlewick.example/warranty"
+text = """
+Every Brindlewick frame has a 10-year warranty. Motors and batteries have a 2-year warranty.
+The warranty passes to the next owner when a bike is sold.
+"""
+
+[[sources]]
+name = "Hauler page"
+url = "https://brindlewick.example/hauler"
+text = """
+The Brindlewick Hauler carries up to 200 kg, rider included, and seats two children.
+"""
