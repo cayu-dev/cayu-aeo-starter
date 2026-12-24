@@ -2,6 +2,18 @@
 
 Each version says what changed and how to bring it into a copy you have already made.
 
+## 0.1.2
+
+- The template uses Cayu 0.33.0. Its own code hasn't changed, except for one test.
+- When you approve something, the whole text now stands in its place. A long one was split into pieces before.
+
+### In your copy
+
+1. Move to Cayu 0.33.0 as `AGENTS.md` says under "To follow a newer Cayu". What waits for your approval then still waits, and can be approved as before. If you had
+   an approval open meanwhile, open it again before you decide.
+2. If you still send suggestions to GitHub, take over `test_a_suggestion_too_long_for_github_is_cut_before_it_is_approved` in
+   `tests/test_approved_suggestion.py`. The old one fails with the newer Cayu.
+
 ## 0.1.1
 
 - **Your name was missed when an answer dressed it up.** "Testco™", "_Testco_" and a name with another kind of hyphen

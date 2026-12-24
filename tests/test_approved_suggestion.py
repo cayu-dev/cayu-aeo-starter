@@ -1,6 +1,7 @@
 """Where approved suggestions go: GitHub issues. Replace this file together with `tools/approved_suggestion.py`."""
 
 import asyncio
+from html import unescape
 
 import pytest
 from cayu.connectors.github.testing import FakeGitHub
@@ -53,14 +54,14 @@ def test_a_suggestion_too_long_for_github_is_cut_before_it_is_approved(company, 
             await approved_suggestion.TOOL().run(None, arguments)
             asked = await propose(app, long, report["asked_at"])
             view = await shown(app, {"proposal": asked})
-            return arguments["body"], asked, {field.label: field.characters for field in view.long_fields}
+            return arguments["body"], asked, {field.label: unescape(field.text) for field in view.fields}
 
     approved, asked, readable = asyncio.run(exercise())
     [issue] = github.repository(REPOSITORY).issues.values()
     assert approved.endswith(approved_suggestion.CUT) and issue.body.startswith(approved)
     assert "too long for one comment" not in issue.body
-    # A long text is opened from the Inbox, whole.
-    assert asked["status"] == "pending_approval" and readable == {"body": len(approved)}
+    # The person who decides sees exactly what would be sent, however long it is.
+    assert asked["status"] == "pending_approval" and readable["body"] == approved
 
 
 def test_what_waits_from_the_version_that_cut_it_later_is_asked_again(company, github, monkeypatch):
